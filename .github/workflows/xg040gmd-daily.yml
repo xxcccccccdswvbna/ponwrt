@@ -12,8 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Allow the audited run to build in parallel with the current run.
-  group: xg040gmd-daily-${{ github.run_id }}
+  group: xg040gmd-daily
   cancel-in-progress: false
 
 jobs:
@@ -73,19 +72,7 @@ jobs:
           # The xPON module imports symbols from the Airoha Ethernet MAC/PPE
           # module. Declare that package dependency so APK dependency scanning
           # can resolve airoha-eth.ko when packaging kmod-airoha-xpon.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("feeds/pon_drivers/airoha-xpon/Makefile")
-          content = p.read_text()
-          old = "DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend"
-          new = old + " +kmod-airoha-eth"
-          if content.count(old) != 1:
-              raise SystemExit(f"Expected exactly one xPON dependency line, found {content.count(old)}")
-          if new not in content:
-              p.write_text(content.replace(old, new))
-          if new not in p.read_text():
-              raise SystemExit("Failed to add kmod-airoha-eth dependency")
-          PY
+          sed -i 's#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend +kmod-airoha-eth#' feeds/pon_drivers/airoha-xpon/Makefile
           grep -q '+kmod-airoha-eth' feeds/pon_drivers/airoha-xpon/Makefile
 
       - name: Integrate pinned MaoFan dashboard and XG-040G-MD tuning
@@ -130,12 +117,14 @@ jobs:
 
       - name: Configure only Nokia XG-040G-MD UBI
         run: |
-          # Remove both the legacy target selector and inherited per-device rootfs selections.
+          # Strip inherited multi-profile and all device selectors, then select only Nokia UBI.
           grep -vE '^(CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_airoha_an7581_DEVICE_|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_)' configs/an7581.config > .config
           printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_TARGET_PER_DEVICE_ROOTFS=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           make defconfig
-          grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_PER_DEVICE_ROOTFS=|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
-          test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
+          grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_PER_DEVICE_ROOTFS=' .config
+          test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
+          grep -qx 'CONFIG_TARGET_MULTI_PROFILE=n' .config
+          grep -qx 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' .config
           if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
             echo "::error::Unexpected AN7581 device profile enabled"
             exit 1
@@ -173,10 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           out="bin/targets/airoha/an7581"
-          image="$out/openwrt-airoha-an7581-nokia_xg-040g-md-ubi-squashfs-sysupgrade.itb"
-          if [ ! -f "$image" ]; then
-            image="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*sysupgrade.itb' | head -n1)"
-          fi
+          image="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*sysupgrade.itb' | head -n1)"
           recovery="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*recovery.itb' | head -n1)"
           test -n "$image" && test -s "$image"
           test -n "$recovery" && test -s "$recovery"
@@ -188,133 +174,7 @@ jobs:
           done
           cp .config verified/config.buildinfo.full
           (cd verified && sha256sum * > SHA256SUMS)
-          file verified/sysupgrade.itb
-          ls -lh verified
-
-      - name: Upload verified firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: ponwrt-xg-040g-md-ubi-${{ github.run_number }}
-          path: verified/*
-          if-no-files-found: error
-          retention-days: 30
- .config)" -eq 1
-          grep -qx 'CONFIG_TARGET_MULTI_PROFILE=n' .config
-          grep -qx 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' .config
-          if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y
-          if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
-            echo "::error::Unexpected AN7581 device profile enabled"
-            exit 1
-          fi
-
-      - name: Verify AN7581 PPE and PPPoE hardware-offload fixes
-        run: |
-          set -eu
-          test -s target/linux/airoha/patches-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch
-          test -s target/linux/airoha/patches-6.18/932-net-airoha-ppe-support-bridge-fdb-port-offload.patch
-          grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config
-          grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          # These are kernel Kconfig symbols, so verify the target kernel
-          # fragment rather than the top-level OpenWrt package .config.
-          grep -qx 'CONFIG_NET_AIROHA=m' target/linux/airoha/an7581/config-6.18
-          grep -qx 'CONFIG_NET_AIROHA_NPU=m' target/linux/airoha/an7581/config-6.18
-          grep -q 'KernelPackage/airoha-eth' target/linux/airoha/modules.mk
-          grep -q 'KernelPackage/airoha-npu' target/linux/airoha/modules.mk
-          echo "AN7581 PPE/PPPoE patches, kernel modules and nft hardware-flow dependencies are selected."
-
-      - name: Cache downloads
-        uses: actions/cache@v4
-        with:
-          path: dl
-          key: xg040gmd-dl-${{ hashFiles('feeds.conf.default') }}
-          restore-keys: xg040gmd-dl-
-
-      - name: Download sources
-        run: make download -j"$(nproc)"
-
-      - name: Build Nokia XG-040G-MD UBI firmware
-        run: make -j"$(nproc)" || make -j1 V=s
-
-      - name: Verify firmware and preserve build metadata
-        run: |
-          set -euo pipefail
-          out="bin/targets/airoha/an7581"
-          image="$out/openwrt-airoha-an7581-nokia_xg-040g-md-ubi-squashfs-sysupgrade.itb"
-          if [ ! -f "$image" ]; then
-            image="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*sysupgrade.itb' | head -n1)"
-          fi
-          test -n "$image" && test -s "$image"
-          mkdir -p verified
-          cp "$image" verified/sysupgrade.itb
-          for f in "$out"/profiles.json "$out"/sha256sums "$out"/config.buildinfo "$out"/version.buildinfo "$out"/feeds.buildinfo; do
-            [ ! -f "$f" ] || cp "$f" verified/
-          done
-          cp .config verified/config.buildinfo.full
-          (cd verified && sha256sum * > SHA256SUMS)
-          file verified/sysupgrade.itb
-          ls -lh verified
-
-      - name: Upload verified firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: ponwrt-xg-040g-md-ubi-${{ github.run_number }}
-          path: verified/*
-          if-no-files-found: error
-          retention-days: 30
- .config | grep -v 'nokia_xg-040g-md-ubi'; then
-            echo "::error::Unexpected AN7581 device profile enabled"
-            exit 1
-          fi
-          if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
-            echo "::error::Unexpected AN7581 device profile enabled"
-            exit 1
-          fi
-
-      - name: Verify AN7581 PPE and PPPoE hardware-offload fixes
-        run: |
-          set -eu
-          test -s target/linux/airoha/patches-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch
-          test -s target/linux/airoha/patches-6.18/932-net-airoha-ppe-support-bridge-fdb-port-offload.patch
-          grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config
-          grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          # These are kernel Kconfig symbols, so verify the target kernel
-          # fragment rather than the top-level OpenWrt package .config.
-          grep -qx 'CONFIG_NET_AIROHA=m' target/linux/airoha/an7581/config-6.18
-          grep -qx 'CONFIG_NET_AIROHA_NPU=m' target/linux/airoha/an7581/config-6.18
-          grep -q 'KernelPackage/airoha-eth' target/linux/airoha/modules.mk
-          grep -q 'KernelPackage/airoha-npu' target/linux/airoha/modules.mk
-          echo "AN7581 PPE/PPPoE patches, kernel modules and nft hardware-flow dependencies are selected."
-
-      - name: Cache downloads
-        uses: actions/cache@v4
-        with:
-          path: dl
-          key: xg040gmd-dl-${{ hashFiles('feeds.conf.default') }}
-          restore-keys: xg040gmd-dl-
-
-      - name: Download sources
-        run: make download -j"$(nproc)"
-
-      - name: Build Nokia XG-040G-MD UBI firmware
-        run: make -j"$(nproc)" || make -j1 V=s
-
-      - name: Verify firmware and preserve build metadata
-        run: |
-          set -euo pipefail
-          out="bin/targets/airoha/an7581"
-          image="$out/openwrt-airoha-an7581-nokia_xg-040g-md-ubi-squashfs-sysupgrade.itb"
-          if [ ! -f "$image" ]; then
-            image="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*sysupgrade.itb' | head -n1)"
-          fi
-          test -n "$image" && test -s "$image"
-          mkdir -p verified
-          cp "$image" verified/sysupgrade.itb
-          for f in "$out"/profiles.json "$out"/sha256sums "$out"/config.buildinfo "$out"/version.buildinfo "$out"/feeds.buildinfo; do
-            [ ! -f "$f" ] || cp "$f" verified/
-          done
-          cp .config verified/config.buildinfo.full
-          (cd verified && sha256sum * > SHA256SUMS)
-          file verified/sysupgrade.itb
+          file verified/sysupgrade.itb verified/initramfs-recovery.itb
           ls -lh verified
 
       - name: Upload verified firmware
