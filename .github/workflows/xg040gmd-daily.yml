@@ -57,10 +57,17 @@ jobs:
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
             unzip wget xmlto xxd zlib1g-dev zstd
 
-      - name: Update and install feeds
+      - name: Update and install required feeds
         run: |
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          # Install all feeds used by the selected firmware, but exclude the
+          # unrelated video feed whose Qt5 Kconfig currently has a recursive dependency.
+          ./scripts/feeds install -a -p packages
+          ./scripts/feeds install -a -p luci
+          ./scripts/feeds install -a -p routing
+          ./scripts/feeds install -a -p telephony
+          ./scripts/feeds install -a -p pon_drivers
+          ./scripts/feeds install -a -p pon_userspace
 
       - name: Configure only Nokia XG-040G-MD UBI
         run: |
