@@ -69,6 +69,12 @@ jobs:
           ./scripts/feeds install -a -p pon_drivers
           ./scripts/feeds install -a -p pon_userspace
 
+          # The xPON module imports symbols from the Airoha Ethernet MAC/PPE
+          # module. Declare that package dependency so APK dependency scanning
+          # can resolve airoha-eth.ko when packaging kmod-airoha-xpon.
+          sed -i 's@DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend@DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend +kmod-airoha-eth@' feeds/pon_drivers/airoha-xpon/Makefile
+          grep -q '+kmod-airoha-eth' feeds/pon_drivers/airoha-xpon/Makefile
+
       - name: Integrate pinned MaoFan dashboard and XG-040G-MD tuning
         run: |
           # Pin MaoFan to the published v1.3.1 source commit for reproducible builds.
@@ -128,8 +134,13 @@ jobs:
           test -s target/linux/airoha/patches-6.18/932-net-airoha-ppe-support-bridge-fdb-port-offload.patch
           grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config
           grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          grep -qx 'CONFIG_NET_AIROHA_NPU=m' .config
-          echo "AN7581 PPE/PPPoE patches and nft hardware-flow dependencies are selected."
+          # These are kernel Kconfig symbols, so verify the target kernel
+          # fragment rather than the top-level OpenWrt package .config.
+          grep -qx 'CONFIG_NET_AIROHA=m' target/linux/airoha/an7581/config-6.18
+          grep -qx 'CONFIG_NET_AIROHA_NPU=m' target/linux/airoha/an7581/config-6.18
+          grep -q 'KernelPackage/airoha-eth' target/linux/airoha/modules.mk
+          grep -q 'KernelPackage/airoha-npu' target/linux/airoha/modules.mk
+          echo "AN7581 PPE/PPPoE patches, kernel modules and nft hardware-flow dependencies are selected."
 
       - name: Cache downloads
         uses: actions/cache@v4
