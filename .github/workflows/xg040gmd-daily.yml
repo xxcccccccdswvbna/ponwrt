@@ -53,7 +53,7 @@ jobs:
             libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
             libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
             libtool libyaml-dev lld llvm ninja-build patch pkgconf python3 \
-            python3-dev python3-distutils python3-pip python3-ply python3-pyelftools \
+            python3-dev python3-pip python3-ply python3-pyelftools \
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
             unzip wget xmlto xxd zlib1g-dev zstd
 
@@ -64,7 +64,56 @@ jobs:
           make defconfig
           grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
           test "$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
-          ! grep -q '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y' .config | grep -v nokia
+          if grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y
+
+      - name: Install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: xg040gmd-dl-${{ hashFiles('feeds.conf.default') }}
+          restore-keys: xg040gmd-dl-
+
+      - name: Download sources
+        run: make download -j"$(nproc)"
+
+      - name: Build Nokia XG-040G-MD UBI firmware
+        run: make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify firmware and preserve build metadata
+        run: |
+          set -euo pipefail
+          out="bin/targets/airoha/an7581"
+          image="$out/openwrt-airoha-an7581-nokia_xg-040g-md-ubi-squashfs-sysupgrade.itb"
+          if [ ! -f "$image" ]; then
+            image="$(find "$out" -maxdepth 1 -type f -name '*nokia*xg-040g-md*sysupgrade.itb' | head -n1)"
+          fi
+          test -n "$image" && test -s "$image"
+          mkdir -p verified
+          cp "$image" verified/sysupgrade.itb
+          for f in "$out"/profiles.json "$out"/sha256sums "$out"/config.buildinfo "$out"/version.buildinfo "$out"/feeds.buildinfo; do
+            [ ! -f "$f" ] || cp "$f" verified/
+          done
+          cp .config verified/config.buildinfo.full
+          (cd verified && sha256sum * > SHA256SUMS)
+          file verified/sysupgrade.itb
+          ls -lh verified
+
+      - name: Upload verified firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponwrt-xg-040g-md-ubi-${{ github.run_number }}
+          path: verified/*
+          if-no-files-found: error
+          retention-days: 30
+ .config | grep -v 'nokia_xg-040g-md-ubi'; then
+            echo "::error::Unexpected AN7581 device profile enabled"
+            exit 1
+          fi
 
       - name: Install feeds
         run: |
