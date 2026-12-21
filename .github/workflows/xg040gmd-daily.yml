@@ -69,10 +69,49 @@ jobs:
           ./scripts/feeds install -a -p pon_drivers
           ./scripts/feeds install -a -p pon_userspace
 
+      - name: Integrate pinned MaoFan dashboard and XG-040G-MD tuning
+        run: |
+          # Pin MaoFan to the published v1.3.1 source commit for reproducible builds.
+          git clone --filter=blob:none --no-checkout https://github.com/huladabang/luci-theme-maofan.git /tmp/luci-theme-maofan
+          git -C /tmp/luci-theme-maofan checkout --detach fbabd51c0ca6ea7e7c735fe9aee7444c1ab93b11
+          mkdir -p package/feeds/maofan
+          for pkg in /tmp/luci-theme-maofan/packages/*; do
+            [ -d "$pkg" ] || continue
+            ln -sfn "$pkg" "package/feeds/maofan/$(basename "$pkg")"
+          done
+
+          # Keep the dashboard, but disable periodic NAT probes and remote update/wallpaper checks.
+          sed -i \
+            -e "s/option auto_nat '1'/option auto_nat '0'/" \
+            -e "s/option interval '3'/option interval '5'/" \
+            -e "s/option wallpaper_mode 'bing'/option wallpaper_mode 'gradient'/" \
+            -e "s/option update_check '1'/option update_check '0'/" \
+            package/feeds/maofan/maofan-data/root/etc/config/maofan
+
+          # Native RPS across all four CPU cores; no overclock or forced PPE/TC flower offload.
+          mkdir -p files/etc/uci-defaults
+          cat > files/etc/uci-defaults/99-xg040gmd-rps <<'EOF'
+          #!/bin/sh
+          uci -q set network.globals.packet_steering='2'
+          uci -q commit network
+          exit 0
+          EOF
+          chmod 0755 files/etc/uci-defaults/99-xg040gmd-rps
+
+          # Register and activate MaoFan as the default LuCI theme on first boot.
+          cat > files/etc/uci-defaults/99-enable-maofan <<'EOF'
+          #!/bin/sh
+          uci -q set luci.themes.Maofan='/luci-static/maofan'
+          uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+          uci -q commit luci
+          exit 0
+          EOF
+          chmod 0755 files/etc/uci-defaults/99-enable-maofan
+
       - name: Configure only Nokia XG-040G-MD UBI
         run: |
           grep -vE '^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_airoha_an7581_DEVICE_' configs/an7581.config > .config
-          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           make defconfig
           grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
           test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
