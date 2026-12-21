@@ -71,12 +71,12 @@ jobs:
 
       - name: Configure only Nokia XG-040G-MD UBI
         run: |
-          grep -vE '^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_' configs/an7581.config > .config
-          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          grep -vE '^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_airoha_an7581_DEVICE_' configs/an7581.config > .config
+          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           make defconfig
-          grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
-          test "$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
-          if grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
+          grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
+          test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
+          if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
             echo "::error::Unexpected AN7581 device profile enabled"
             exit 1
           fi
