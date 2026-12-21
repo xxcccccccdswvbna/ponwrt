@@ -119,12 +119,11 @@ jobs:
         run: |
           # Strip inherited multi-profile and all device selectors, then select only Nokia UBI.
           grep -vE '^(CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_airoha_an7581_DEVICE_|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_)' configs/an7581.config > .config
-          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_TARGET_PER_DEVICE_ROOTFS=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           make defconfig
           grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_PER_DEVICE_ROOTFS=' .config
           test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
           grep -qx 'CONFIG_TARGET_MULTI_PROFILE=n' .config
-          grep -qx 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' .config
           if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
             echo "::error::Unexpected AN7581 device profile enabled"
             exit 1
