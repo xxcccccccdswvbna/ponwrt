@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: xg040gmd-daily
+  # Allow the audited run to build in parallel with the current run.
+  group: xg040gmd-daily-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -72,7 +73,19 @@ jobs:
           # The xPON module imports symbols from the Airoha Ethernet MAC/PPE
           # module. Declare that package dependency so APK dependency scanning
           # can resolve airoha-eth.ko when packaging kmod-airoha-xpon.
-          sed -i 's#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend +kmod-airoha-eth#' feeds/pon_drivers/airoha-xpon/Makefile
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("feeds/pon_drivers/airoha-xpon/Makefile")
+          content = p.read_text()
+          old = "DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend"
+          new = old + " +kmod-airoha-eth"
+          if content.count(old) != 1:
+              raise SystemExit(f"Expected exactly one xPON dependency line, found {content.count(old)}")
+          if new not in content:
+              p.write_text(content.replace(old, new))
+          if new not in p.read_text():
+              raise SystemExit("Failed to add kmod-airoha-eth dependency")
+          PY
           grep -q '+kmod-airoha-eth' feeds/pon_drivers/airoha-xpon/Makefile
 
       - name: Integrate pinned MaoFan dashboard and XG-040G-MD tuning
@@ -117,10 +130,17 @@ jobs:
 
       - name: Configure only Nokia XG-040G-MD UBI
         run: |
-          grep -vE '^CONFIG_TARGET_MULTI_PROFILE=|^CONFIG_TARGET_airoha_an7581_DEVICE_' configs/an7581.config > .config
-          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          # Remove both the legacy target selector and inherited per-device rootfs selections.
+          grep -vE '^(CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_airoha_an7581_DEVICE_|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_)' configs/an7581.config > .config
+          printf '\nCONFIG_TARGET_MULTI_PROFILE=n\nCONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_TARGET_PER_DEVICE_ROOTFS=y\nCONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y\nCONFIG_PACKAGE_maofan-data=y\nCONFIG_PACKAGE_maofan-stun=y\nCONFIG_PACKAGE_luci-app-maofan=y\nCONFIG_PACKAGE_luci-theme-maofan=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           make defconfig
-          grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
+          grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_|^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|^CONFIG_NET_AIROHA=|^CONFIG_NET_AIROHA_NPU=' .config
+          test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
+          test "$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
+          if grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
+            echo "::error::Unexpected AN7581 per-device rootfs profile enabled"
+            exit 1
+          fi
           test "$(grep -c '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config)" -eq 1
           if grep -E '^CONFIG_TARGET_airoha_an7581_DEVICE_.*=y$' .config | grep -v 'nokia_xg-040g-md-ubi'; then
             echo "::error::Unexpected AN7581 device profile enabled"
