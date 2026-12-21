@@ -72,7 +72,7 @@ jobs:
           # The xPON module imports symbols from the Airoha Ethernet MAC/PPE
           # module. Declare that package dependency so APK dependency scanning
           # can resolve airoha-eth.ko when packaging kmod-airoha-xpon.
-          sed -i 's@DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend@DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend +kmod-airoha-eth@' feeds/pon_drivers/airoha-xpon/Makefile
+          sed -i 's#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend#DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend +kmod-airoha-eth#' feeds/pon_drivers/airoha-xpon/Makefile
           grep -q '+kmod-airoha-eth' feeds/pon_drivers/airoha-xpon/Makefile
 
       - name: Integrate pinned MaoFan dashboard and XG-040G-MD tuning
